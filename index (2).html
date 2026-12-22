@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Logistika Akademiya</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#0e1116;--card:#181d26;--line:#2a3140;--tx:#e8ecf3;--mut:#8d97a8;--ac:#f5a524;--ok:#2fbf71;--no:#ef5b5b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,sans-serif;padding:16px 16px 90px}
+h1{font-size:21px;margin:0 0 12px}h2{font-size:16px;margin:18px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
+button,select,input{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;margin-top:6px;text-align:left}
+button{cursor:pointer}.pri{background:var(--ac);color:#111;border:0;font-weight:700;text-align:center}
+.ok{border-color:var(--ok);background:#12301f}.no{border-color:var(--no);background:#351a1d}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line)}
+nav button{border:0;border-radius:0;margin:0;text-align:center;font-size:12px;padding:10px 2px}nav button.on{color:var(--ac)}
+.mut{color:var(--mut);font-size:13px}.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ac)}
+.map{display:grid;grid-template-columns:repeat(11,1fr);gap:2px}.map b{font-size:10px;text-align:center;padding:6px 0;border-radius:4px;color:#111}
+label{display:flex;gap:10px;align-items:center;padding:6px 0}label input{width:auto;margin:0}
+ul{padding-left:18px;margin:8px 0}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav id="nav"></nav>
+<script>
+const tg=window.Telegram&&Telegram.WebApp;if(tg){tg.ready();tg.expand()}
+let S={done:{},known:{},days:{},best:{}};
+try{Object.assign(S,JSON.parse(localStorage.getItem('logi')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('logi',JSON.stringify(S))}catch(e){}};
+const day=(d=new Date())=>d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();
+
+// Har bir dars: [nom, [bandlar], savol, [variantlar], to'g'ri javob indeksi]
+const M=[
+["Asoslar",[
+["Logistika nima?",["Yukni kerakli joyga, vaqtda, holatda va maqbul narxda yetkazishni boshqarish","7R: to'g'ri mahsulot, miqdor, holat, joy, vaqt, mijoz, narx","Qismlari: ta'minot, ombor, transport, zaxira, taqsimot"],"Logistikaning asosiy vazifasi?",["Reklama qilish","Yukni vaqtida va maqbul narxda yetkazish","Mahsulot ishlab chiqarish"],1],
+["Ishtirokchilar",["Shipper: yuk jo'natuvchi","Consignee: yuk qabul qiluvchi","Carrier: yukni tashuvchi kompaniya","Broker: shipper va carrier o'rtasidagi vositachi","Dispatcher: haydovchiga yuk topadi va reysni boshqaradi"],"Broker kim?",["Haydovchi","Omborchi","Jo'natuvchi va tashuvchi o'rtasidagi vositachi"],2],
+["Transport turlari",["Avto: moslashuvchan, eshikdan eshikka","Temir yo'l: og'ir yukni uzoqqa arzon tashiydi","Dengiz: eng arzon, lekin sekin","Havo: eng tez va qimmat","Multimodal: bir necha tur, bitta shartnoma"],"Shoshilinch va qimmatbaho yuk uchun?",["Havo","Dengiz","Temir yo'l"],0]]],
+["AQSh dispetcherligi",[
+["Dispetcher ishi",["Load board'dan yuk topadi (DAT, Truckstop)","Broker bilan narxni kelishadi","Rate Confirmation'ni tekshiradi","Haydovchini kuzatadi, POD'ni yig'adi","Eslatma: dispetcher va broker boshqa rol. Brokerlik uchun FMCSA ruxsati kerak"],"Kelishilgan narx va shartlar qaysi hujjatda?",["POD","Rate Confirmation","MC raqam"],1],
+["Treyler turlari",["Dry Van: yopiq, oddiy quruq yuk","Reefer: haroratli (muzlatkich)","Flatbed: ochiq platforma, qurilish yuklari","Step Deck: baland yuklar uchun pastroq platforma","Yarim tirkamali yuk mashinasining umumiy limiti odatda 80 000 lb"],"Muzlatilgan go'sht uchun qaysi treyler?",["Flatbed","Dry Van","Reefer"],2],
+["HOS: ish soati qoidalari",["Yuk tashuvchi haydovchi: 10 soat dam olgach ko'pi bilan 11 soat haydaydi","Ish oynasi 14 soat","8 soat haydashdan keyin 30 daqiqa tanaffus","70 soat / 8 kun (yoki 60 / 7)","Istisnolar bor: ishda FMCSA saytidan tekshiring"],"Ketma-ket ko'pi bilan necha soat haydash mumkin (10 soat damdan keyin)?",["14","11","8"],1],
+["Narx va RPM",["RPM = jami haq ÷ jami mil","Jami milga deadhead (bo'sh yurish) ham qo'shiladi","Detention: yuklashda ortiqcha kutish haqi","TONU: mashina borgach yuk bekor qilinsa to'lov","Lumper: yuk tushiruvchilar haqi"],"$2000, 800 yukli mil va 200 bo'sh mil. Haqiqiy RPM?",["$2.50","$2.00","$10.00"],1],
+["Hujjatlar",["MC va DOT: carrier identifikatsiya raqamlari","W-9, COI (sug'urta), authority: broker so'raydi","BOL: yuk xati","POD: yetkazilganini tasdiqlovchi imzoli hujjat"],"Yetkazib berilganini nima tasdiqlaydi?",["POD","W-9","COI"],0]]],
+["Xalqaro tashish",[
+["Incoterms 2020",["11 ta atama: xarajat va risk qayerda o'tishini belgilaydi","EXW: sotuvchi majburiyati eng kam","FOB: yuk kemaga ortilgach risk xaridorga o'tadi (faqat suv transporti)","CIF: sotuvchi fraxt va sug'urtani to'laydi","DDP: sotuvchi majburiyati eng ko'p, boj ham unda"],"Sotuvchi majburiyati eng ko'p bo'lgan shart?",["EXW","FOB","DDP"],2],
+["Xalqaro hujjatlar",["CMR: xalqaro avto yuk xati","B/L: dengiz konosamenti","AWB: havo yuk xati","Invoice va Packing List: bojxona uchun","TIR: tranzitda bojxona tartibini soddalashtiradi"],"Havo yuk xati qaysi?",["CMR","AWB","B/L"],1],
+["Konteynerlar",["20ft: taxminan 33 m³","40ft: taxminan 67 m³","40ft HC: taxminan 76 m³","FCL: to'liq konteyner; LCL: yig'ma yuk"],"Yig'ma yuk qanday ataladi?",["FCL","LCL","FOB"],1]]],
+["Ombor va ta'minot",[
+["Ombor jarayonlari",["Qabul qilish, joylashtirish, saqlash","Picking: buyurtma yig'ish","Packing va jo'natish","Cross-docking: saqlamasdan darhol qayta yuklash"],"Saqlamasdan qayta yuklash?",["Picking","Cross-docking","Packing"],1],
+["Zaxira boshqaruvi",["FIFO: birinchi kirgan birinchi chiqadi","FEFO: muddati yaqini birinchi chiqadi","ABC tahlil: A guruh eng qimmatli","Qayta buyurtma nuqtasi = kunlik talab × yetkazish kuni + xavfsizlik zaxirasi"],"Kuniga 10 dona, yetkazish 5 kun, zaxira 20. Qayta buyurtma nuqtasi?",["50","70","30"],1],
+["Ta'minot zanjiri",["Yetkazuvchi → ishlab chiqaruvchi → distribyutor → do'kon → mijoz","Lead time: buyurtmadan yetkazishgacha vaqt","Bullwhip: kichik talab o'zgarishi yuqoriga kattalashib boradi","3PL: logistikani tashqi kompaniyaga topshirish"],"3PL nima?",["Treyler turi","Tashqi logistika xizmati","Bojxona hujjati"],1]]]];
+
+const T={Shipper:"Yuk jo'natuvchi",Consignee:"Yuk qabul qiluvchi",Carrier:"Tashuvchi kompaniya",Broker:"Vositachi","Load board":"Yuklar e'lon qilinadigan platforma","Rate Confirmation":"Narx va shartlar tasdig'i",BOL:"Yuk xati",POD:"Yetkazilganlik tasdig'i",Deadhead:"Yuksiz bo'sh yurish",Detention:"Ortiqcha kutish haqi",Layover:"Bir kun va undan uzoq kutish haqi",TONU:"Bekor qilingan reys uchun to'lov",Lumper:"Yuk tushiruvchi",RPM:"Bir milga to'g'ri keladigan haq",ETA:"Taxminiy yetib borish vaqti",FTL:"To'liq mashina yuki",LTL:"Yig'ma (qisman) mashina yuki",Reefer:"Muzlatkichli treyler",ELD:"Elektron ish soati qurilmasi",Factoring:"Invoysni sotib, pulni tez olish","Lane":"Muntazam yo'nalish","Drop and hook":"Treylerni qoldirib, boshqasini ulab ketish"};
+
+const D=[
+["Yuk so'rash",[["D","Hi, I'm calling about your load from Dallas to Atlanta. Is it still available?","Dallasdan Atlantaga yuk hali bormi?"],["B","Yes, it is. What's your MC number?","Ha. MC raqamingiz?"],["D","It's [your carrier's MC]. Can you tell me the weight and commodity?","Og'irligi va yuk turi qanday?"],["B","42,000 pounds, paper products. Pickup tomorrow at 8 a.m.","42 000 funt, qog'oz mahsulotlari. Ertaga 8:00 da."]]],
+["Narx kelishish",[["B","I can do 1,600 dollars.","1600 dollar bera olaman."],["D","The market is higher on this lane. Can you do 1,900?","Bu yo'nalishda bozor balandroq. 1900 bo'ladimi?"],["B","Best I can do is 1,750.","Eng ko'pi 1750."],["D","Deal. Please send the rate con to our email.","Kelishdik. Rate con'ni emailga yuboring."]]],
+["Kechikish haqida xabar",[["D","Our driver will be about an hour late due to traffic.","Haydovchi tirbandlik tufayli 1 soat kechikadi."],["B","What's the new ETA?","Yangi yetib borish vaqti?"],["D","3 p.m. local time. I'll keep you updated.","Mahalliy vaqt bilan 15:00. Xabar berib turaman."]]],
+["Detention so'rash",[["D","The driver has been waiting for four hours. We need detention.","Haydovchi 4 soat kutdi. Detention kerak."],["B","Do you have in and out times on the BOL?","BOL'da kirish-chiqish vaqti bormi?"],["D","Yes, I'll email the signed copy now.","Ha, imzolangan nusxani hozir yuboraman."]]]];
+
+// Plitkali xarita: shtat:ustun,qator. Ba'zi shtatlar ikki zonada, asosiysi ko'rsatilgan.
+const G="AK:0,0 ME:10,0 VT:9,1 NH:10,1 WA:0,2 ID:1,2 MT:2,2 ND:3,2 MN:4,2 IL:5,2 WI:6,2 MI:7,2 NY:8,2 RI:9,2 MA:10,2 OR:0,3 NV:1,3 WY:2,3 SD:3,3 IA:4,3 IN:5,3 OH:6,3 PA:7,3 NJ:8,3 CT:9,3 CA:0,4 UT:1,4 CO:2,4 NE:3,4 MO:4,4 KY:5,4 WV:6,4 VA:7,4 MD:8,4 DE:9,4 AZ:1,5 NM:2,5 KS:3,5 AR:4,5 TN:5,5 NC:6,5 SC:7,5 DC:8,5 OK:3,6 LA:4,6 MS:5,6 AL:6,6 GA:7,6 HI:0,7 TX:3,7 FL:8,7";
+const Z=[["Eastern","America/New_York","#f5a524","ME VT NH NY RI MA MI IN OH PA NJ CT KY WV VA MD DE NC SC DC GA FL"],["Central","America/Chicago","#5cc8ff","ND MN IL WI SD IA NE MO KS AR TN OK LA MS AL TX"],["Mountain","America/Denver","#8be08b","ID MT WY UT CO NM"],["Arizona","America/Phoenix","#c9e265","AZ"],["Pacific","America/Los_Angeles","#d9a0ff","WA OR NV CA"],["Alaska","America/Anchorage","#ff9b9b","AK"],["Hawaii","Pacific/Honolulu","#ffd1dc","HI"]];
+
+const PLAN=["20 daqiqa: 1 ta yangi dars","10 daqiqa: test","10 daqiqa: atamalar","15 daqiqa: inglizcha dialogni ovoz chiqarib o'qish","5 daqiqa: xarita va vaqt zonalari"];
+
+const app=document.getElementById('app');
+let tab='home';
+const lessons=M.flatMap((m,i)=>m[1].map((l,j)=>({k:i+'.'+j,l})));
+const full=k=>(S.days[k]||[]).filter(Boolean).length===PLAN.length;
+function streak(){let d=new Date(),n=0;if(!full(day(d)))d.setDate(d.getDate()-1);while(full(day(d))){n++;d.setDate(d.getDate()-1)}return n}
+function h(html){app.innerHTML=html;scrollTo(0,0)}
+function go(t){tab=t;document.getElementById('nav').innerHTML=[['home','🏠 Bugun'],['learn','📚 Dars'],['sim','🚚 Ish'],['cards','🃏 Atama'],['talk','🎧 Dialog'],['tools','🧮 Asbob']].map(([k,n])=>`<button class="${k===t?'on':''}" onclick="go('${k}')">${n}</button>`).join('');V[t]()}
+
+function quiz(q,back){
+ let i=0,score=0;
+ const show=()=>{
+  if(i>=q.length){h(`<h1>Natija: ${score} / ${q.length}</h1><button class="pri" id="b">Davom etish</button>`);document.getElementById('b').onclick=()=>back(score);return}
+  const [,,text,opts,right]=q[i].l;
+  h(`<p class="mut">${i+1} / ${q.length}</p><h2>${text}</h2>${opts.map((o,n)=>`<button data-n="${n}">${o}</button>`).join('')}<div id="nx"></div>`);
+  const bs=[...app.querySelectorAll('[data-n]')];
+  bs.forEach(b=>b.onclick=()=>{
+   const n=+b.dataset.n;bs.forEach(x=>x.disabled=true);bs[right].className='ok';
+   if(n===right){score++;S.done[q[i].k]=1;save()}else b.className='no';
+   const x=document.getElementById('nx');x.innerHTML='<button class="pri">Keyingi</button>';x.firstChild.onclick=()=>{i++;show()}
+  })
+ };show()
+}
+function lesson(k){
+ const x=lessons.find(a=>a.k===k);
+ h(`<h1>${x.l[0]}</h1><div class="card"><ul>${x.l[1].map(p=>`<li>${p}</li>`).join('')}</ul></div><button class="pri" id="q">Testni yechish</button><button onclick="go('learn')">← Orqaga</button>`);
+ document.getElementById('q').onclick=()=>quiz([x],()=>go('learn'))
+}
+function exam(){quiz([...lessons].sort(()=>Math.random()-.5).slice(0,10),s=>{S.best.exam=Math.max(s,S.best.exam||0);save();go('learn')})}
+function tick(n,v){const d=day();S.days[d]=S.days[d]||[];S.days[d][n]=v;save();V.home()}
+
+let queue=[];
+function card(open){
+ if(!queue.length)queue=Object.keys(T).filter(k=>!S.known[k]).sort(()=>Math.random()-.5);
+ if(!queue.length){h(`<h1>Hammasi yodlandi 🎉</h1><button onclick="S.known={};save();card()">Qaytadan boshlash</button>`);return}
+ const w=queue[0];
+ h(`<h1>Atamalar</h1><p class="mut">Yodlangan: ${Object.keys(S.known).length} / ${Object.keys(T).length}</p><div class="card" style="min-height:160px;text-align:center;padding-top:45px" onclick="card(${!open})"><h1>${w}</h1><p>${open?T[w]:'<span class="mut">Javob uchun bosing</span>'}</p></div><button class="ok" onclick="S.known['${w.replace(/'/g,"\\'")}']=1;save();queue.shift();card()">Bilaman</button><button class="no" onclick="queue.push(queue.shift());card()">Takrorlash kerak</button>`)
+}
+function calc(){
+ const v=id=>parseFloat(document.getElementById(id).value)||0,out=(id,t)=>document.getElementById(id).textContent=t;
+ const mi=v('lm')+v('dm');out('r1',mi?'RPM: $'+(v('pay')/mi).toFixed(2):'');
+ const vol=v('l')*v('w')*v('hh')*v('qty')/1e6;
+ out('r2',vol?`Hajm: ${vol.toFixed(2)} m³ · Havo hajmiy og'irligi: ${(vol*1e6/6000).toFixed(0)} kg`:'');
+}
+
+// ===== Simulyator (mashq uchun to'qima ma'lumotlar) =====
+// [qayerdan, qayerga, yukli mil, bo'sh mil, treyler, broker taklifi, broker chegarasi, yuk, funt]
+const L=[
+["Dallas, TX","Atlanta, GA",780,60,"Dry Van",1600,2000,"Qog'oz mahsulotlari",42000],
+["Chicago, IL","Denver, CO",1000,120,"Reefer",2400,2950,"Muzlatilgan go'sht",40000],
+["Los Angeles, CA","Phoenix, AZ",370,25,"Dry Van",900,1250,"Maishiy texnika",28000],
+["Houston, TX","Memphis, TN",570,90,"Flatbed",1400,1800,"Po'lat quvur",45000],
+["Atlanta, GA","Miami, FL",660,40,"Reefer",1500,1900,"Meva",38000],
+["Columbus, OH","Newark, NJ",530,150,"Dry Van",1300,1750,"Kiyim-kechak",22000]];
+const EV=[
+["Shipper'da yuklash 4 soatga cho'zildi. Nima qilasiz?",["Jim kutaman","Kirish vaqtini yozdiraman va broker'ga yozma xabar berib detention so'rayman","Haydovchiga ketavering deyman"],1,150],
+["Haydovchida 2 soat haydash vaqti qoldi, manzilgacha 5 soat. Nima qilasiz?",["ELD'ni o'chirib yurishni aytaman","Dam olishni rejalashtiraman va broker'ga yangi ETA beraman","Tezroq haydashni aytaman"],1,0],
+["Yo'lda shina yorildi. Birinchi qadam?",["Haydovchi xavfsizligini ta'minlab, yo'l yordami chaqiraman va broker'ni xabardor qilaman","Broker so'raguncha jim turaman","Yukni bekor qilaman"],0,0],
+["Qabul qiluvchi: 2 ta quti shikastlangan. Nima qilasiz?",["POD'ni yashiraman","Haydovchi BOL'ga yozib, rasmga olsin; broker'ga darhol xabar beraman","Haydovchi imzosiz ketsin"],1,0]];
+S.sim=S.sim||{n:0,gross:0,miles:0,score:0};
+const COST=1.6; // mashqdagi taxminiy xarajat, $ / mil
+const usd=n=>'$'+Math.round(n).toLocaleString('en-US');
+const pick=(html,handlers)=>{h(html);handlers.forEach((f,i)=>document.getElementById('a'+i).onclick=f)};
+const btn=(i,t,c='')=>`<button id="a${i}" class="${c}">${t}</button>`;
+function board(){
+ const s=S.sim;
+ h(`<h1>Load board</h1><div class="card">Yopilgan reyslar: <b>${s.n}</b><br>Jami daromad: <b>${usd(s.gross)}</b><br>Sof foyda (taxminiy): <b>${usd(s.gross-s.miles*COST)}</b><br>Xatolarsiz ball: <b>${s.n?Math.round(s.score/s.n):0}%</b></div><p class="mut">Mashq: kompaniya va narxlar to'qima. Xarajat ${COST} $/mil deb olingan.</p>${L.map((l,i)=>`<button onclick="offer(${i})"><b>${l[0]} → ${l[1]}</b><br><span class="mut">${l[4]} · ${l[2]} mil + ${l[3]} bo'sh · ${l[7]}, ${l[8].toLocaleString('en-US')} lb</span><br>Taklif: ${usd(l[5])}</button>`).join('')}`)
+}
+function offer(i){
+ const l=L[i],t={i,ok:0,all:0,rate:l[5],extra:0};let tries=0;
+ const talk=msg=>{
+  h(`<h1>Broker bilan savdo</h1><div class="card">${l[0]} → ${l[1]}<br>Jami mil: ${l[2]+l[3]}<br>Taklif: <b>${usd(t.rate)}</b> (RPM $${(t.rate/(l[2]+l[3])).toFixed(2)})</div><p>${msg}</p><input id="v" type="number" placeholder="Sizning narxingiz, $">${btn(0,'Counter offer','pri')}${btn(1,'Shu narxga roziman')}<button onclick="board()">Voz kechish</button>`);
+  document.getElementById('a1').onclick=()=>rc(t);
+  document.getElementById('a0').onclick=()=>{
+   const x=+document.getElementById('v').value;if(!(x>t.rate))return talk("Joriy taklifdan yuqori summa yozing.");
+   tries++;
+   if(x<=l[6]){t.rate=x;return rc(t)}
+   if(tries>=3)return pick(`<h1>Broker yukni boshqaga berdi</h1><p>Juda yuqori so'radingiz.</p>${btn(0,'Load board','pri')}`,[board]);
+   t.rate=Math.round((t.rate+l[6])/2/25)*25;talk(`Broker: "I can't do that. Best I can do is ${usd(t.rate)}."`)
+  }
+ };
+ talk(`Broker: "I can do ${usd(t.rate)}."`)
+}
+function rc(t){
+ const l=L[t.i],bad=Math.floor(Math.random()*4); // 0: xato yo'q
+ const rate=bad===1?t.rate-200:t.rate,eq=bad===2?(l[4]==="Reefer"?"Dry Van":"Reefer"):l[4],dest=bad===3?"Savannah, GA":l[1];
+ const done=says=>{t.all++;const right=says===(bad===0);if(right)t.ok++;
+  pick(`<h1>${right?"To'g'ri ✅":"Xato ❌"}</h1><p>${bad?["","Narx kelishilgandan kam yozilgan edi.","Treyler turi noto'g'ri edi.","Manzil noto'g'ri edi."][bad]+" Imzolashdan oldin tuzattirish kerak.":"Hujjatda xato yo'q edi."}</p>${btn(0,'Haydovchini jo\'natish','pri')}`,[()=>trip(t)])};
+ pick(`<h1>Rate Confirmation</h1><p class="mut">Kelishuv: ${l[0]} → ${l[1]}, ${l[4]}, ${usd(t.rate)}. Hujjatni solishtiring.</p><div class="card">Pickup: ${l[0]}<br>Delivery: ${dest}<br>Equipment: ${eq}<br>Commodity: ${l[7]}<br>Weight: ${l[8]} lb<br>Total rate: ${usd(rate)}</div>${btn(0,'Hammasi to\'g\'ri, imzolayman','ok')}${btn(1,'Xato bor, tuzattiraman','no')}`,[()=>done(true),()=>done(false)])
+}
+function trip(t){
+ const ev=[...EV].sort(()=>Math.random()-.5).slice(0,2);let i=0;
+ const next=()=>{
+  if(i>=ev.length)return finish(t);
+  const [q,o,right,bonus]=ev[i];
+  h(`<p class="mut">Reys davomida · ${i+1} / ${ev.length}</p><h2>${q}</h2>${o.map((x,n)=>btn(n,x)).join('')}<div id="nx"></div>`);
+  o.forEach((x,n)=>document.getElementById('a'+n).onclick=()=>{
+   o.forEach((_,m)=>document.getElementById('a'+m).disabled=true);
+   document.getElementById('a'+right).className='ok';t.all++;
+   if(n===right){t.ok++;t.extra+=bonus}else document.getElementById('a'+n).className='no';
+   document.getElementById('nx').innerHTML=btn('n','Davom etish','pri');document.getElementById('an').onclick=()=>{i++;next()}
+  })
+ };next()
+}
+function finish(t){
+ const l=L[t.i],mi=l[2]+l[3],total=t.rate+t.extra,p=Math.round(t.ok/t.all*100);
+ S.sim.n++;S.sim.gross+=total;S.sim.miles+=mi;S.sim.score+=p;save();
+ pick(`<h1>Reys yopildi 🚚</h1><div class="card">Haq: ${usd(t.rate)}<br>Qo'shimcha (detention): ${usd(t.extra)}<br>RPM: $${(total/mi).toFixed(2)}<br>Sof foyda: <b>${usd(total-mi*COST)}</b><br>To'g'ri qarorlar: ${t.ok} / ${t.all}</div><p class="mut">POD va invoys broker'ga yuboriladi.</p>${btn(0,'Keyingi yuk','pri')}`,[board])
+}
+const V={
+ sim(){board()},
+ home(){
+  const d=S.days[day()]||[],n=Object.keys(S.done).length;
+  h(`<h1>Logistika Akademiya</h1><div class="card">🔥 Seriya: <b>${streak()} kun</b><br>Darslar: ${n} / ${lessons.length}<div class="bar"><i style="width:${n/lessons.length*100}%"></i></div></div><h2>Bugungi reja (1 soat)</h2><div class="card">${PLAN.map((p,i)=>`<label><input type="checkbox" ${d[i]?'checked':''} onchange="tick(${i},this.checked)">${p}</label>`).join('')}</div><p class="mut">Seriya uchun kunlik rejani to'liq bajaring.</p>`)
+ },
+ learn(){
+  h(`<h1>Darslar</h1><button class="pri" onclick="exam()">Aralash imtihon (10 savol) · eng yaxshi: ${S.best.exam||0}</button>${M.map((m,i)=>`<h2>${m[0]}</h2>${m[1].map((l,j)=>`<button onclick="lesson('${i}.${j}')">${S.done[i+'.'+j]?'✅':'▫️'} ${l[0]}</button>`).join('')}`).join('')}`)
+ },
+ cards(){card()},
+ talk(){
+  h(`<h1>Broker bilan dialoglar</h1><p class="mut">D: dispetcher, B: broker. Avval inglizchasini ovoz chiqarib o'qing.</p>${D.map(d=>`<details class="card"><summary><b>${d[0]}</b></summary>${d[1].map(l=>`<p><b>${l[0]}:</b> ${l[1]}<br><span class="mut">${l[2]}</span></p>`).join('')}</details>`).join('')}`)
+ },
+ tools(){
+  const time=tz=>new Intl.DateTimeFormat('en-GB',{timeZone:tz,hour:'2-digit',minute:'2-digit'}).format(new Date());
+  h(`<h1>Asboblar</h1><h2>AQSh vaqt zonalari</h2><div class="card"><div class="map">${G.split(' ').map(s=>{const [n,p]=s.split(':'),[c,r]=p.split(',').map(Number),z=Z.find(z=>z[3].split(' ').includes(n));return `<b style="grid-column:${c+1};grid-row:${r+1};background:${z[2]}">${n}</b>`}).join('')}</div>${Z.map(z=>`<div><span style="color:${z[2]}">■</span> ${z[0]}: <b>${time(z[1])}</b></div>`).join('')}<div>Toshkent: <b>${time('Asia/Tashkent')}</b></div><p class="mut">Ayrim shtatlar ikki zonaga bo'lingan; xaritada asosiysi.</p></div>
+  <h2>RPM kalkulyatori</h2><div class="card" oninput="calc()"><input id="pay" type="number" placeholder="Jami haq, $"><input id="lm" type="number" placeholder="Yukli mil"><input id="dm" type="number" placeholder="Bo'sh mil"><p id="r1"></p></div>
+  <h2>Hajm kalkulyatori</h2><div class="card" oninput="calc()"><input id="l" type="number" placeholder="Uzunlik, sm"><input id="w" type="number" placeholder="Eni, sm"><input id="hh" type="number" placeholder="Balandlik, sm"><input id="qty" type="number" placeholder="Qutilar soni"><p id="r2"></p></div>`)
+ }
+};
+go('home');
+</script>
+</body>
+</html>
